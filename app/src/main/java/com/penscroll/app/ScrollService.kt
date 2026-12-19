@@ -22,8 +22,8 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
     companion object {
         var running: ScrollService? = null
             private set
-        private const val SEG_MS = 24L          // one segment of the virtual finger
-        private const val HOLD_MS = 70L         // still finger before lift -> no fling
+        private const val SEG_MS = 16L          // one segment of the virtual finger
+        private const val HOLD_MS = 35L         // still finger before lift -> no fling
         private const val START_PX = 28f        // movement needed before touching (> touch slop)
     }
 
@@ -39,6 +39,8 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
     private var top = 0f
     private var bottom = 0f
     private var lifting = false
+    private var vel = 0f                 // finger speed, px per ms
+    private var lastSegAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -73,6 +75,7 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
         if (down && !buttonDown) {
             buttonDown = true
             acc = 0f
+            vel = 0f
             PenLink.startMotion()
         } else if (!down && buttonDown) {
             buttonDown = false
@@ -107,10 +110,11 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
     private fun beginTouch() {
         val (w, h) = screen()
         x = w / 2f
-        top = h * 0.12f
-        bottom = h * 0.88f
+        top = h * 0.06f
+        bottom = h * 0.94f
         // start on the side that gives the most travel in the moving direction
-        y = if (acc < 0) h * 0.80f else h * 0.20f
+        y = if (acc < 0) h * 0.90f else h * 0.10f
+        lastSegAt = 0L
         val p = Path().apply { moveTo(x, y); lineTo(x, y) }
         val s = GestureDescription.StrokeDescription(p, 0, 1, true)
         dispatch(s)
@@ -118,19 +122,25 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
 
     private fun nextSegment() {
         val prev = stroke ?: return
-        // Smoothing: move only a share of the pending distance each segment,
-        // so jumpy pen events turn into a steady glide.
-        val share = prefs.smoothShare()
-        var move = if (abs(acc) < 0.6f) acc else acc * share
+        // Speed-based smoothing: the finger keeps a steady speed and eases
+        // toward the pen, instead of jumping each time a pen packet arrives.
+        val now = android.os.SystemClock.uptimeMillis()
+        val dt = (if (lastSegAt == 0L) SEG_MS else now - lastSegAt).coerceIn(8L, 60L).toFloat()
+        lastSegAt = now
+        val lag = prefs.lagMs()
+        val want = acc / lag
+        vel += (want - vel) * (dt / (lag * 0.5f)).coerceAtMost(1f)
+        var move = vel * dt
+        if (move * acc <= 0f) { move = 0f; vel *= 0.5f }      // never move against the pen
+        else if (abs(move) > abs(acc)) { move = acc }          // never overshoot
+        if (abs(acc) < 0.6f && !buttonDown) move = acc
         acc -= move
-        if (!buttonDown && abs(acc) < 0.6f) {
-            // button released and the glide has caught up -> lift
-            if (move == 0f) { lift(); return }
-        }
+        if (!buttonDown && abs(acc) < 0.6f && abs(move) < 0.6f) { vel = 0f; lift(); return }
         var ny = y + move
         var clutch = false
         if (ny < top) { ny = top; clutch = true }
         if (ny > bottom) { ny = bottom; clutch = true }
+        if (clutch) acc += (y + move) - ny   // keep the part we couldn't move yet
         val p = Path().apply { moveTo(x, y); lineTo(x, ny) }
         y = ny
         if (clutch) {

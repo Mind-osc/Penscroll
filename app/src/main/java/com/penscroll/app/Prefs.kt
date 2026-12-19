@@ -28,8 +28,8 @@ class Prefs(context: Context) {
         get() = sp.getInt("smooth", 50)
         set(v) = sp.edit().putInt("smooth", v).apply()
 
-    /** share of the pending distance moved per segment: 0.70 (raw) .. 0.12 (very smooth) */
-    fun smoothShare(): Float = 0.70f - 0.58f * (smoothness / 100f)
+    /** how far (in ms) the finger trails the pen: 25 (direct) .. 145 (very smooth) */
+    fun lagMs(): Float = 25f + 1.2f * smoothness
 
     /** pixels per unit of air motion */
     fun multiplier(): Float = 25f * sensitivity
