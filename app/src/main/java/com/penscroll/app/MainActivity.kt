@@ -72,21 +72,8 @@ class MainActivity : Activity() {
             updateStatus()
         }, first = true)
 
-        val sensLabel = text("", textMain, 15f)
-        fun setSensLabel() { sensLabel.text = "Ταχύτητα: ${prefs.sensitivity}" }
-        setSensLabel()
-        settings.add(sensLabel)
-        settings.add(SeekBar(this).apply {
-            max = 99
-            progress = prefs.sensitivity - 1
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    prefs.sensitivity = p + 1; setSensLabel()
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        })
+        settings.add(slider("Ταχύτητα", prefs.sensitivity, 1) { prefs.sensitivity = it })
+        settings.add(slider("Ομαλότητα", prefs.smoothness, 0) { prefs.smoothness = it })
         settings.add(switch("Ανάποδη φορά", prefs.invert) { prefs.invert = it })
         settings.add(switch("Συνέχεια κύλισης όταν αφήνεις το κουμπί", prefs.fling) { prefs.fling = it })
         root.add(cardOf(settings))
@@ -170,6 +157,25 @@ class MainActivity : Activity() {
         background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(16).toFloat() }
         setPadding(gap, gap, gap, gap)
         setOnClickListener { onClick() }
+    }
+
+    /** label + seekbar as one block (label sits 8dp above the bar, same in every block) */
+    private fun slider(label: String, value: Int, min: Int, onChange: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val t = text("$label: $value", textMain, 15f)
+        box.addView(t)
+        box.addView(SeekBar(this).apply {
+            max = 100 - min
+            progress = value - min
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = p + min; t.text = "$label: $v"; onChange(v)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        return box
     }
 
     @Suppress("DEPRECATION")

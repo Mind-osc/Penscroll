@@ -22,7 +22,7 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
     companion object {
         var running: ScrollService? = null
             private set
-        private const val SEG_MS = 16L          // one segment ≈ one frame
+        private const val SEG_MS = 24L          // one segment of the virtual finger
         private const val HOLD_MS = 70L         // still finger before lift -> no fling
         private const val START_PX = 28f        // movement needed before touching (> touch slop)
     }
@@ -39,7 +39,6 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
     private var top = 0f
     private var bottom = 0f
     private var lifting = false
-    private var lastMoveTime = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -78,8 +77,8 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
         } else if (!down && buttonDown) {
             buttonDown = false
             PenLink.stopMotion()
-            if (stroke != null && !inFlight) lift()
-            // if a segment is in flight, its completion handles the lift
+            if (stroke != null && !inFlight) nextSegment()
+            // if a segment is in flight, its completion finishes the glide and lifts
         }
     }
 
@@ -119,20 +118,24 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
 
     private fun nextSegment() {
         val prev = stroke ?: return
-        if (!buttonDown) { lift(); return }
-        var move = acc
-        acc = 0f
+        // Smoothing: move only a share of the pending distance each segment,
+        // so jumpy pen events turn into a steady glide.
+        val share = prefs.smoothShare()
+        var move = if (abs(acc) < 0.6f) acc else acc * share
+        acc -= move
+        if (!buttonDown && abs(acc) < 0.6f) {
+            // button released and the glide has caught up -> lift
+            if (move == 0f) { lift(); return }
+        }
         var ny = y + move
         var clutch = false
         if (ny < top) { ny = top; clutch = true }
         if (ny > bottom) { ny = bottom; clutch = true }
         val p = Path().apply { moveTo(x, y); lineTo(x, ny) }
         y = ny
-        if (move != 0f) lastMoveTime = System.currentTimeMillis()
         if (clutch) {
             // reached screen edge: lift quietly and re-grab on the other side
-            val s = prev.continueStroke(p, 0, SEG_MS, true)
-            dispatch(s) { holdAndLift(regrab = true) }
+            dispatch(prev.continueStroke(p, 0, SEG_MS, true)) { holdAndLift(regrab = true) }
             return
         }
         dispatch(prev.continueStroke(p, 0, SEG_MS, true))
@@ -155,10 +158,8 @@ class ScrollService : AccessibilityService(), PenLink.Callback {
         val hold = Path().apply { moveTo(x, y); lineTo(x, y) }
         dispatch(prev.continueStroke(hold, 0, HOLD_MS, false)) {
             reset()
-            if (regrab && buttonDown) {
-                // keep any movement collected meanwhile
-                if (abs(acc) >= 1f) beginTouch()
-            }
+            if (regrab && buttonDown && abs(acc) >= 1f) beginTouch()
+            else if (!regrab) acc = 0f
         }
     }
 

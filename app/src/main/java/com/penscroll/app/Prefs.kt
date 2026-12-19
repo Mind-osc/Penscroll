@@ -23,6 +23,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("fling", false)
         set(v) = sp.edit().putBoolean("fling", v).apply()
 
+    /** 0..100, default 50: higher = smoother (slightly more delay) */
+    var smoothness: Int
+        get() = sp.getInt("smooth", 50)
+        set(v) = sp.edit().putInt("smooth", v).apply()
+
+    /** share of the pending distance moved per segment: 0.70 (raw) .. 0.12 (very smooth) */
+    fun smoothShare(): Float = 0.70f - 0.58f * (smoothness / 100f)
+
     /** pixels per unit of air motion */
     fun multiplier(): Float = 25f * sensitivity
 }
